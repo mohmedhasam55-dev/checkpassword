@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+  <title>PassCheck · strength analyzer</title>
+  <style>
+    /* ----- RESET & BASE ----- */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      transition: background-color 0.25s ease, border-color 0.2s, color 0.2s;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg-body);
+      padding: 1rem;
+    }
+
+    /* ----- THEMES (light / dark) ----- */
+    :root {
+      --bg-body: #f1f5f9;
+      --card-bg: #ffffff;
+      --text-primary: #0a0f1c;
+      --text-secondary: #334155;
+      --border-light: #e2e8f0;
+      --accent-weak: #f43f5e;
+      --accent-medium: #f97316;
+      --accent-strong: #eab308;
+      --accent-very-strong: #22c55e;
+      --check-ok: #16a34a;
+      --check-missing: #9ca3af;
+      --input-bg: #f8fafc;
+      --toggle-bg: #e2e8f0;
+      --shadow: 0 20px 35px -10px rgba(0,10,30,0.15);
+      --bar-track: #e2e8f0;
+      --suggestion-bg: #f1f5f9;
+    }
+
+    body.dark {
+      --bg-body: #0b1120;
+      --card-bg: #1e293b;
+      --text-primary: #f1f5f9;
+      --text-secondary: #cbd5e1;
+      --border-light: #334155;
+      --accent-weak: #fb7185;
+      --accent-medium: #fdba74;
+      --accent-strong: #fde047;
+      --accent-very-strong: #86efac;
+      --check-ok: #4ade80;
+      --check-missing: #64748b;
+      --input-bg: #0f172a;
+      --toggle-bg: #334155;
+      --shadow: 0 25px 40px -12px #000000;
+      --bar-track: #334155;
+      --suggestion-bg: #0f172a;
+    }
+
+    /* ----- CARD LAYOUT ----- */
+    .card {
+      max-width: 750px;
+      width: 100%;
+      background: var(--card-bg);
+      border-radius: 2rem;
+      box-shadow: var(--shadow);
+      padding: 2rem 1.8rem;
+      direction: ltr;  /* base ltr, arabic overrides */
+    }
+
+    .card.rtl {
+      direction: rtl;
+      text-align: right;
+    }
+
+    /* header: lang + theme toggles */
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 2rem;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+
+    .toggle-group {
+      display: flex;
+      gap: 0.75rem;
+    }
+
+    .icon-btn {
+      background: var(--toggle-bg);
+      border: none;
+      border-radius: 3rem;
+      padding: 0.6rem 1.2rem;
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--text-primary);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid transparent;
+      transition: all 0.15s;
+    }
+
+    .icon-btn:hover {
+      opacity: 0.85;
+      border-color: var(--border-light);
+    }
+
+    .lang-indicator {
+      background: var(--toggle-bg);
+      border-radius: 3rem;
+      padding: 0.6rem 1.2rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      font-size: 0.95rem;
+    }
+
+    /* heading */
+    h1 {
+      font-size: 1.8rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      margin-bottom: 0.5rem;
+    }
+
+    .sub {
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+      margin-bottom: 1.5rem;
+    }
+
+    /* password field + show/hide */
+    .field-wrapper {
+      position: relative;
+      margin-bottom: 1.2rem;
+    }
+
+    #passwordInput {
+      width: 100%;
+      padding: 1.2rem 4.5rem 1.2rem 1.5rem;
+      font-size: 1.1rem;
+      background: var(--input-bg);
+      border: 2px solid var(--border-light);
+      border-radius: 3rem;
+      color: var(--text-primary);
+      outline: none;
+      transition: border 0.2s;
+    }
+
+    #passwordInput:focus {
+      border-color: #3b82f6;
+    }
+
+    #togglePassword {
+      position: absolute;
+      right: 1rem;
+      top: 50%;
+      transform: translateY(-50%);
+      background: transparent;
+      border: none;
+      font-size: 1.3rem;
+      cursor: pointer;
+      color: var(--text-secondary);
+      padding: 0.5rem 0.8rem;
+      border-radius: 2rem;
+    }
+
+    .card.rtl #togglePassword {
+      right: auto;
+      left: 1rem;
+    }
+
+    /* strength progress bar */
+    .progress-label {
+      display: flex;
+      justify-content: space-between;
+      margin: 1.2rem 0 0.5rem;
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .bar-bg {
+      width: 100%;
+      height: 14px;
+      background: var(--bar-track);
+      border-radius: 20px;
+      overflow: hidden;
+    }
+
+    #strengthBar {
+      height: 100%;
+      width: 0%;
+      border-radius: 20px;
+      transition: width 0.2s ease, background 0.2s;
+    }
+
+    /* strength text + suggestion */
+    .strength-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 0.6rem;
+      margin-bottom: 1.8rem;
+      gap: 0.5rem;
+    }
+
+    #strengthText {
+      font-weight: 700;
+      font-size: 1.3rem;
+      color: var(--text-primary);
+    }
+
+    #suggestionMsg {
+      background: var(--suggestion-bg);
+      padding: 0.6rem 1.4rem;
+      border-radius: 40px;
+      font-size: 0.95rem;
+      color: var(--text-secondary);
+      border-left: 5px solid transparent;
+    }
+
+    /* checklist grid */
+    .criteria-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 1rem 1.2rem;
+      margin: 2rem 0 1rem;
+    }
+
+    .check-item {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      color: var(--text-primary);
+      font-weight: 450;
+      font-size: 0.98rem;
+    }
+
+    .check-icon {
+      font-size: 1.3rem;
+      line-height: 1;
+      width: 1.8rem;
+      display: inline-block;
+    }
+
+    .ok { color: var(--check-ok); }
+    .missing { color: var(--check-missing); }
+
+    footer {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      text-align: center;
+      margin-top: 2rem;
+      border-top: 1px dashed var(--border-light);
+      padding-top: 1.2rem;
+    }
+
+    /* RTL fine tuning */
+    .card.rtl .check-item {
+      flex-direction: row-reverse;
+    }
+
+    /* mobile */
+    @media (max-width: 500px) {
+      .card { padding: 1.5rem 1rem; }
+      h1 { font-size: 1.6rem; }
+      #strengthText { font-size: 1.1rem; }
+      .strength-row { flex-direction: column; align-items: start; }
+    }
+  </style>
+</head>
+<body class="">
+  <div class="card" id="appCard">
+    <!-- top bar: theme + lang -->
+    <div class="top-bar">
+      <div class="toggle-group">
+        <button class="icon-btn" id="themeToggle" aria-label="Toggle dark mode">🌓</button>
+        <button class="icon-btn" id="langToggle">عربي / EN</button>
+      </div>
+      <span class="lang-indicator" id="langDisplay">🇺🇸 English</span>
+    </div>
+
+    <!-- main heading (dynamic labels) -->
+    <h1 id="heading">🔐 Password strength</h1>
+    <div class="sub" id="subHeading">type & watch real‑time analysis</div>
+
+    <!-- password input + show/hide -->
+    <div class="field-wrapper">
+      <input type="password" id="passwordInput" placeholder="Enter password" autocomplete="off">
+      <button id="togglePassword" aria-label="show/hide">👁️</button>
+    </div>
+
+    <!-- progress bar + strength label + suggestion -->
+    <div class="progress-label">
+      <span id="strengthLabel">Strength</span>
+      <span id="percentLabel">0%</span>
+    </div>
+    <div class="bar-bg">
+      <div id="strengthBar" style="width:0%; background:#9ca3af;"></div>
+    </div>
+
+    <div class="strength-row">
+      <span id="strengthText">-</span>
+      <span id="suggestionMsg">👆 start typing</span>
+    </div>
+
+    <!-- criteria checklist (7 items) -->
+    <div class="criteria-grid" id="checklistContainer">
+      <!-- dynamically filled by js, but static fallback works too -->
+    </div>
+    <footer id="footerText">passcheck · no storage · bilingual</footer>
+  </div>
+
+  <script>
+    (function() {
+      // ----- DATA & STATE -----
+      const appCard = document.getElementById('appCard');
+      const passwordInput = document.getElementById('passwordInput');
+      const toggleBtn = document.getElementById('togglePassword');
+      const strengthBar = document.getElementById('strengthBar');
+      const strengthText = document.getElementById('strengthText');
+      const suggestionMsg = document.getElementById('suggestionMsg');
+      const strengthLabelSpan = document.getElementById('strengthLabel');
+      const percentSpan = document.getElementById('percentLabel');
+      const heading = document.getElementById('heading');
+      const subHeading = document.getElementById('subHeading');
+      const footerText = document.getElementById('footerText');
+      const langDisplay = document.getElementById('langDisplay');
+      const checklistDiv = document.getElementById('checklistContainer');
+
+      // theme toggle
+      const themeToggle = document.getElementById('themeToggle');
+      // lang toggle
+      const langToggle = document.getElementById('langToggle');
+
+      // ---------- i18n strings (EN / AR) ----------
+      const langData = {
+        en: {
+          heading: '🔐 Password strength',
+          sub: 'type & watch real‑time analysis',
+          strengthLabel: 'Strength',
+          footer: 'passcheck · no storage · bilingual',
+          langDisplay: '🇺🇸 English',
+          placeHolder: 'Enter password',
+          toggleShow: 'show/hide',
+          suggestions: {
+            weak: 'add length & variety',
+            medium: 'add uppercase & special chars',
+            strong: 'almost there, mix more',
+            veryStrong: 'excellent password',
+            default: '👆 start typing',
+            common: 'avoid common password',
+          },
+          strengthName: ['Weak', 'Medium', 'Strong', 'Very strong'],
+          criteria: [
+            '8+ characters',
+            'Uppercase A-Z',
+            'Lowercase a-z',
+            'Number 0-9',
+            'Special char (!@#...)',
+            'Not in top‑20 common',
+            '≥3 character types'
+          ]
+        },
+        ar: {
+          heading: '🔐 قوة كلمة المرور',
+          sub: 'اكتب وشاهد التحليل الفوري',
+          strengthLabel: 'القوة',
+          footer: 'فحص كلمة المرور · خصوصية تامة · لغتين',
+          langDisplay: '🇸🇦 العربية',
+          placeHolder: 'أدخل كلمة المرور',
+          toggleShow: 'إظهار/إخفاء',
+          suggestions: {
+            weak: 'زد الطول والتنويع',
+            medium: 'أضف حروف كبيرة ورموز',
+            strong: 'ممتاز، يمكن إضافة تنوع',
+            veryStrong: 'كلمة مرور ممتازة',
+            default: '👆 ابدأ الكتابة',
+            common: 'تجنب الكلمات الشائعة',
+          },
+          strengthName: ['ضعيفة', 'متوسطة', 'قوية', 'قوية جداً'],
+          criteria: [
+            '٨ رموز فأكثر',
+            'أحرف كبيرة A-Z',
+            'أحرف صغيرة a-z',
+            'أرقام ٠-٩',
+            'رموز خاصة (!@#...)',
+            'ليست من أشهر ٢٠',
+            '٣ أنواع على الأقل'
+          ]
+        }
+      };
+
+      let currentLang = 'en';     // 'en' or 'ar'
+      let isDark = false;         // start with light (default)
+
+      // ---------- common password set (top 20) ----------
+      const commonPasswords = new Set([
+        'password', '123456', '12345678', '1234', 'qwerty', '12345', 'dragon', 'pussy',
+        'baseball', 'football', 'letmein', 'monkey', '696969', 'abc123', 'mustang',
+        'michael', 'shadow', 'master', 'jennifer', '111111', '2000', 'jordan', 'superman'
+      ]);
+
+      // ----- helper: update UI labels according to lang -----
+      function applyLanguage(lang) {
+        const data = langData[lang];
+        heading.innerText = data.heading;
+        subHeading.innerText = data.sub;
+        strengthLabelSpan.innerText = data.strengthLabel;
+        footerText.innerText = data.footer;
+        langDisplay.innerText = data.langDisplay;
+        passwordInput.placeholder = data.placeHolder;
+
+        // direction on card
+        if (lang === 'ar') {
+          appCard.classList.add('rtl');
+        } else {
+          appCard.classList.remove('rtl');
+        }
+
+        // re-draw checklist with current lang, and refresh strength (text remains)
+        renderChecklist();
+        updateStrengthMeter(passwordInput.value);  // refresh strength text & suggestion
+      }
+
+      // ----- render checklist icons based on password + lang -----
+      function renderChecklist() {
+        const pwd = passwordInput.value;
+        const checks = evaluateChecks(pwd);
+        const critArray = langData[currentLang].criteria;
+
+        let html = '';
+        for (let i = 0; i < checks.length; i++) {
+          const ok = checks[i];
+          const icon = ok ? '✅' : '❌';
+          const cls = ok ? 'ok' : 'missing';
+          html += `<div class="check-item"><span class="check-icon ${cls}">${icon}</span> <span>${critArray[i]}</span></div>`;
+        }
+        checklistDiv.innerHTML = html;
+      }
+
+      // ----- evaluate all 7 checks, return boolean array -----
+      function evaluateChecks(pwd) {
+        const lenOk = pwd.length >= 8;
+        const hasUpper = /[A-Z]/.test(pwd);
+        const hasLower = /[a-z]/.test(pwd);
+        const hasDigit = /\d/.test(pwd);
+        const hasSpecial = /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/.test(pwd);
+        const notCommon = pwd ? !commonPasswords.has(pwd.toLowerCase()) : true;  // empty considered not common (but weak anyway)
+        // count types among (upper, lower, digit, special)
+        let typeCount = 0;
+        if (hasUpper) typeCount++;
+        if (hasLower) typeCount++;
+        if (hasDigit) typeCount++;
+        if (hasSpecial) typeCount++;
+        const mixOk = typeCount >= 3;
+
+        return [lenOk, hasUpper, hasLower, hasDigit, hasSpecial, notCommon, mixOk];
+      }
+
+      // ----- strength calculation (0-100) + level -----
+      function calculateStrength(pwd) {
+        if (!pwd) return { score: 0, level: -1 };   // empty
+
+        const checks = evaluateChecks(pwd);
+        // weights: base 8char(2), each type 1, mix 2, notCommon 2
+        let score = 0;
+        if (checks[0]) score += 18;        // length ≥8
+        if (checks[1]) score += 12;        // upper
+        if (checks[2]) score += 12;        // lower
+        if (checks[3]) score += 12;        // number
+        if (checks[4]) score += 16;        // special
+        if (checks[5]) score += 15;        // not common
+        if (checks[6]) score += 15;        // mix ≥3
+
+        // clamp 0-100
+        score = Math.min(100, score);
+
+        let level = 0; // weak
+        if (score >= 80) level = 3; // very strong
+        else if (score >= 60) level = 2; // strong
+        else if (score >= 35) level = 1; // medium
+        else level = 0; // weak
+
+        return { score, level };
+      }
+
+      // ----- update bar, strength text, suggestion (bilingual) -----
+      function updateStrengthMeter(pwd) {
+        const { score, level } = calculateStrength(pwd);
+        const levelIndex = level; // -1,0,1,2,3
+
+        // progress bar width & color
+        strengthBar.style.width = score + '%';
+        let barColor = '#9ca3af'; // gray
+        if (level === 0) barColor = 'var(--accent-weak)';
+        else if (level === 1) barColor = 'var(--accent-medium)';
+        else if (level === 2) barColor = 'var(--accent-strong)';
+        else if (level === 3) barColor = 'var(--accent-very-strong)';
+        strengthBar.style.background = barColor;
+
+        // percent label
+        percentSpan.innerText = score + '%';
+
+        // strength text and suggestion
+        const data = langData[currentLang];
+        let strengthDisplay = '-';
+        let suggestion = data.suggestions.default;
+
+        if (pwd.length === 0) {
+          strengthDisplay = '-';
+        } else {
+          if (level === 0) strengthDisplay = data.strengthName[0];
+          else if (level === 1) strengthDisplay = data.strengthName[1];
+          else if (level === 2) strengthDisplay = data.strengthName[2];
+          else if (level === 3) strengthDisplay = data.strengthName[3];
+        }
+
+        // suggestions based on missing important criteria
+        if (pwd.length > 0) {
+          const checks = evaluateChecks(pwd);
+          const missing = [];
+          if (!checks[0]) missing.push('length');
+          if (!checks[1]) missing.push('uppercase');
+          if (!checks[4]) missing.push('special');
+          if (!checks[5]) suggestion = data.suggestions.common;
+          else if (level === 0) suggestion = data.suggestions.weak;
+          else if (level === 1) suggestion = data.suggestions.medium;
+          else if (level === 2) suggestion = data.suggestions.strong;
+          else if (level === 3) suggestion = data.suggestions.veryStrong;
+        }
+
+        strengthText.innerText = strengthDisplay;
+        suggestionMsg.innerText = suggestion;
+
+        // update checklist icons
+        renderChecklist();
+      }
+
+      // ----- event: input change -----
+      function onPasswordChange() {
+        updateStrengthMeter(passwordInput.value);
+      }
+
+      // ----- toggle show/hide password -----
+      function togglePasswordVisibility() {
+        const type = passwordInput.type === 'password' ? 'text' : 'password';
+        passwordInput.type = type;
+        toggleBtn.innerText = type === 'password' ? '👁️' : '👁️‍🗨️';
+      }
+
+      // ----- theme toggle -----
+      function toggleTheme() {
+        document.body.classList.toggle('dark');
+        isDark = !isDark;
+      }
+
+      // ----- language toggle -----
+      function toggleLanguage() {
+        currentLang = currentLang === 'en' ? 'ar' : 'en';
+        applyLanguage(currentLang);
+      }
+
+      // ----- initial render & event binding -----
+      function init() {
+        // set default theme (light) but body class may be empty; fine
+        applyLanguage('en');
+        passwordInput.value = ''; // ensure empty
+        updateStrengthMeter('');
+
+        // event listeners
+        passwordInput.addEventListener('input', onPasswordChange);
+        toggleBtn.addEventListener('click', togglePasswordVisibility);
+        themeToggle.addEventListener('click', toggleTheme);
+        langToggle.addEventListener('click', toggleLanguage);
+
+        // optional: show/hide also via keyboard
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
